@@ -52,9 +52,9 @@ const EightPuzzle = (() => {
         dust_millis: 700,
         // how bright the dust gets, from 0 to 1
         dust_brightness: 0.8,
-        // how much the dust takes the color of the tile that landed, from 0
-        // (plain dusty grey) to 1 (the tile's own color)
-        dust_tint: 0.8,
+        // how much the dust takes the colors of the tiles, from 0 (plain
+        // neutral grey) to 1 (the tiles' own colors; see makeDust)
+        dust_tint: 0,
         // pauses between the modes
         before_solving_millis: 1200,
         admire_millis: 6000,
@@ -334,20 +334,34 @@ const EightPuzzle = (() => {
     // it, so the puff looks soft rather than like sharp points of light. They're added on top of
     // whatever is underneath, so they can drift over neighbouring tiles.
     //
-    const dust_grey = [170, 155, 135];
+    const dust_grey = [160, 160, 160];
 
     // a puff for `tile`, which slid from cell `from` and landed in cell
-    // `cell`; the dust comes from the tile's leading edge, the one that
-    // stopped it
-    const makeDust = (tile, from, cell, now) => {
+    // `cell` of `position`; the dust comes from the tile's leading edge,
+    // the one that stopped it. If another tile stopped it, half the grains
+    // are this tile's color and half the other's; if the edge of the
+    // puzzle did, they're all this tile's color.
+    const makeDust = (position, tile, from, cell, now) => {
         const x0 = cellX(cell) - 1;        // the ring of pixels just outside
         const y0 = cellY(cell) - 1;        // the tile, 12 x 12
         const x1 = x0 + tile_size + 1;
         const y1 = y0 + tile_size + 1;
         const cx = (x0 + x1) / 2;
         const cy = (y0 + y1) / 2;
+        // the direction the tile moved: -1, 0, or 1 across and down
+        const mx = Math.sign(cellX(cell) - cellX(from));
+        const my = Math.sign(cellY(cell) - cellY(from));
+        // the cell just past the landed tile, if it's on the board; the tile
+        // there is the one that stopped it
+        const stop_col = (cell % size) + mx;
+        const stop_row = Math.floor(cell / size) + my;
+        const stopped_by_tile = stop_col >= 0 && stop_col < size && stop_row >= 0 && stop_row < size;
+        const stopper = stopped_by_tile ? position[stop_row * size + stop_col] : tile;
         const tint = settings.dust_tint;
-        const color = dust_grey.map((c, i) => Math.round((1 - tint) * c + tint * tile_colors[tile][i]));
+        const dusty = (t) => dust_grey.map((c, i) => Math.round((1 - tint) * c + tint * tile_colors[t][i]));
+        const colors = [dusty(tile), dusty(stopper)];
+        // with an odd number of grains, the extra one is either color
+        const odd_one = randomIntBetween(0, 1);
         // the ring's pixels that are on the display (a tile at the edge of
         // the display has part of its ring off it)
         const ring = [];
@@ -357,9 +371,6 @@ const EightPuzzle = (() => {
                 if (on_ring && x >= 0 && x < width && y >= 0 && y < height) ring.push([x, y]);
             }
         }
-        // the direction the tile moved: -1, 0, or 1 across and down
-        const mx = Math.sign(cellX(cell) - cellX(from));
-        const my = Math.sign(cellY(cell) - cellY(from));
         // the ring pixels along the leading edge, in the gap the tile closed
         // up against
         const lead_x = mx === 1 ? x1 : x0;
@@ -377,9 +388,10 @@ const EightPuzzle = (() => {
             const angle = Math.atan2(y - cy, x - cx) + (Math.random() - 0.5) * 0.8;
             const distance = settings.dust_min_distance
                 + Math.random() * (settings.dust_max_distance - settings.dust_min_distance);
-            grains.push({ x, y, dx: Math.cos(angle) * distance, dy: Math.sin(angle) * distance });
+            const color = i === settings.dust_grains - 1 && i % 2 === 0 ? colors[odd_one] : colors[i % 2];
+            grains.push({ x, y, dx: Math.cos(angle) * distance, dy: Math.sin(angle) * distance, color });
         }
-        return { start: now, color, grains };
+        return { start: now, grains };
     };
 
     // add `weight` of a color at a point between pixels, shared among the
@@ -406,7 +418,7 @@ const EightPuzzle = (() => {
         const fade = Math.min(1, (1 - age) / 0.85);
         const brightness = settings.dust_brightness * Math.sin(rise * Math.PI / 2) * fade * fade;
         for (const grain of puff.grains) {
-            addSoftPixel(fb, grain.x + grain.dx * drifted, grain.y + grain.dy * drifted, puff.color, brightness);
+            addSoftPixel(fb, grain.x + grain.dx * drifted, grain.y + grain.dy * drifted, grain.color, brightness);
         }
     };
 
@@ -478,7 +490,7 @@ const EightPuzzle = (() => {
                 if (wants_dust && !move.dusted && pixels_left <= 0.25) {
                     move.dusted = true;
                     const to = position.indexOf(0);
-                    dust.push(makeDust(position[move.from], move.from, to, now));
+                    dust.push(makeDust(position, position[move.from], move.from, to, now));
                 }
                 if (move.progress >= 1) {
                     last_blank = position.indexOf(0);
