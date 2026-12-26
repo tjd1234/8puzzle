@@ -7,8 +7,9 @@ the LEDs of a PIXOO-MAX display. It runs forever in three modes:
   move, until the puzzle is 20 to 26 moves from solved
 - **solving**: tiles slowly slide back to the solved position, by a shortest
   possible route
-- **admiring**: the solved puzzle stays still for a few seconds, then
-  scrambling starts again
+- **admiring**: the solved puzzle stays still for a few seconds while the
+  backs of the tiles fade away, leaving just the digits on black; they fade
+  back in just before scrambling starts again
 
 To run it, open `index.html` in a browser. It's plain JavaScript with no build
 step, so it can be put on any web server (e.g. GitHub Pages) as is.

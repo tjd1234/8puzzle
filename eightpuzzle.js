@@ -32,6 +32,10 @@ const EightPuzzle = (() => {
         // pauses between the modes
         before_solving_millis: 1200,
         admire_millis: 6000,
+        // while admiring, the backs of the tiles fade away, leaving just the
+        // digits on black, and fade back in just before scrambling starts
+        backs_fade_out_millis: 1000,
+        backs_fade_in_millis: 1000,
         // scrambling stops once the puzzle is at least this many moves from
         // solved (the most any position needs is 31); a new goal is picked
         // in this range for each scramble
@@ -209,9 +213,10 @@ const EightPuzzle = (() => {
     };
 
     // a tile with its top-left corner at pixel (x, y); its corner pixels
-    // are left unlit to round it a little
-    const drawTile = (fb, tile, x, y) => {
-        const color = tile_colors[tile].map((c) => Math.round(c * tile_dimming));
+    // are left unlit to round it a little; `backing` (0 to 1) is how
+    // brightly its back is lit, from unlit to its usual dimmed color
+    const drawTile = (fb, tile, x, y, backing = 1) => {
+        const color = tile_colors[tile].map((c) => Math.round(c * tile_dimming * backing));
         const last = tile_size - 1;
         for (let dy = 0; dy < tile_size; dy++) {
             for (let dx = 0; dx < tile_size; dx++) {
@@ -232,9 +237,10 @@ const EightPuzzle = (() => {
     //
     // draw a position; if a tile is sliding, `move` says which cell it's
     // leaving and how far (0 to 1) it has gone, and it's drawn snapped to
-    // whole pixels, the way it would look on the real display
+    // whole pixels, the way it would look on the real display; `backing`
+    // is passed on to drawTile
     //
-    const drawPosition = (fb, position, move = null) => {
+    const drawPosition = (fb, position, move = null, backing = 1) => {
         fb.fill(0);
         position.forEach((tile, cell) => {
             if (tile === 0) return;
@@ -246,7 +252,7 @@ const EightPuzzle = (() => {
                 x += Math.sign(cellX(to) - x) * pixels;
                 y += Math.sign(cellY(to) - y) * pixels;
             }
-            drawTile(fb, tile, x, y);
+            drawTile(fb, tile, x, y, backing);
         });
     };
 
@@ -267,6 +273,8 @@ const EightPuzzle = (() => {
         let scramble_goal = 0;
         let scramble_moves = 0;
         let last_drawn = "";
+        let admire_start = -Infinity;
+        let backing = 1;
 
         const startScramble = () => {
             mode = "scrambling";
@@ -292,6 +300,7 @@ const EightPuzzle = (() => {
             } else if (mode === "solving") {
                 if (distanceToSolved(position) === 0) {
                     mode = "admiring";
+                    admire_start = now;
                     wait_until = now + settings.admire_millis;
                     return;
                 }
@@ -313,14 +322,27 @@ const EightPuzzle = (() => {
             }
             if (move === null && now >= wait_until) next(now);
 
-            // only redraw when a tile has moved by a whole pixel
-            const key = position.join("") + (move === null ? "" : `/${move.from}/${Math.round(move.progress * tile_step)}`);
+            // the backs of the tiles fade out as admiring starts, and back in
+            // as it ends; the brightness goes in 20 steps, so the picture
+            // isn't redrawn more often than it changes
+            backing = 1;
+            if (mode === "admiring") {
+                const fading_out = 1 - (now - admire_start) / settings.backs_fade_out_millis;
+                const fading_in = 1 - (wait_until - now) / settings.backs_fade_in_millis;
+                const level = Math.min(1, Math.max(0, fading_out, fading_in));
+                backing = Math.round(20 * level) / 20;
+            }
+
+            // only redraw when a tile has moved by a whole pixel, or the
+            // backs' brightness has changed
+            const key = position.join("") + (move === null ? "" : `/${move.from}/${Math.round(move.progress * tile_step)}`)
+                + `/${backing}`;
             const changed = key !== last_drawn;
             last_drawn = key;
             return changed;
         };
 
-        const draw = (fb) => drawPosition(fb, position, move);
+        const draw = (fb) => drawPosition(fb, position, move, backing);
 
         return {
             update,
@@ -341,7 +363,11 @@ const EightPuzzle = (() => {
         const context = canvas.getContext("2d");
         const gap = Math.max(1, Math.round(led_size * 0.12));
         const radius = led_size * 0.15;
-        const unlit = "#161616";  // an LED that is off is dark, not black
+        // an LED that is off is dark grey, not black, and a lit one is drawn
+        // on top of that grey, so a very dim LED never looks darker than one
+        // that's off
+        const unlit = 22;
+        const lit = (c) => Math.round(unlit + c * (255 - unlit) / 255);
 
         const show = (fb) => {
             context.fillStyle = "#000";
@@ -350,7 +376,7 @@ const EightPuzzle = (() => {
                 for (let x = 0; x < width; x++) {
                     const i = (y * width + x) * 3;
                     const r = fb[i], g = fb[i + 1], b = fb[i + 2];
-                    context.fillStyle = (r | g | b) === 0 ? unlit : `rgb(${r}, ${g}, ${b})`;
+                    context.fillStyle = `rgb(${lit(r)}, ${lit(g)}, ${lit(b)})`;
                     context.beginPath();
                     context.roundRect(x * led_size + gap / 2, y * led_size + gap / 2,
                         led_size - gap, led_size - gap, radius);
