@@ -37,6 +37,14 @@ const EightPuzzle = (() => {
         // which needs far fewer frames, e.g. for a display that can only
         // take a few frames a second
         blend_slides: true,
+        // when a tile lands while solving, a little burst of sparks flies
+        // out from around it, as if it had snapped into place; false turns
+        // the sparks off
+        sparks: true,
+        spark_count: 12,
+        spark_millis: 500,
+        // the gap around the landed tile flashes this long as it lands
+        flash_millis: 180,
         // pauses between the modes
         before_solving_millis: 1200,
         admire_millis: 6000,
@@ -308,6 +316,62 @@ const EightPuzzle = (() => {
     };
 
     //
+    // Sparks: a little burst when a tile lands. The gap around the tile
+    // flashes briefly, and each spark starts in that gap, flies straight
+    // outward (with a little spread) for 2 to 5 pixels, and fades out. They're warm white
+    // tinted with the tile's color, and are added on top of whatever is
+    // underneath, so they can pass over neighbouring tiles.
+    //
+    const spark_white = [255, 240, 200];
+
+    const makeSparks = (tile, cell, now) => {
+        const x0 = cellX(cell) - 1;        // the ring of pixels just outside
+        const y0 = cellY(cell) - 1;        // the tile, 12 x 12
+        const x1 = x0 + tile_size + 1;
+        const y1 = y0 + tile_size + 1;
+        const cx = (x0 + x1) / 2;
+        const cy = (y0 + y1) / 2;
+        const color = spark_white.map((c, i) => Math.round((c + tile_colors[tile][i]) / 2));
+        // the ring's pixels that are on the display (a tile at the edge of
+        // the display has part of its ring off it)
+        const ring = [];
+        for (let x = x0; x <= x1; x++) {
+            for (let y = y0; y <= y1; y++) {
+                const on_ring = x === x0 || x === x1 || y === y0 || y === y1;
+                if (on_ring && x >= 0 && x < width && y >= 0 && y < height) ring.push([x, y]);
+            }
+        }
+        const sparks = [];
+        for (let i = 0; i < settings.spark_count; i++) {
+            const [x, y] = randomChoice(ring);
+            // outward from the tile's centre, spread a little
+            const angle = Math.atan2(y - cy, x - cx) + (Math.random() - 0.5) * 0.8;
+            const distance = 2 + Math.random() * 3;
+            sparks.push({ x, y, dx: Math.cos(angle) * distance, dy: Math.sin(angle) * distance });
+        }
+        return { start: now, color, ring, sparks };
+    };
+
+    // draw a burst as it is at time `now`
+    const drawSparks = (fb, burst, now) => {
+        const millis = now - burst.start;
+        const flash = 1 - millis / settings.flash_millis;
+        if (flash > 0) {
+            for (const [x, y] of burst.ring) addPixel(fb, x, y, burst.color, 0.7 * flash);
+        }
+        const age = millis / settings.spark_millis;
+        if (age >= 1) return;
+        // they slow down as they fly out, and stay bright until near the end
+        const flown = 1 - (1 - age) * (1 - age);
+        const brightness = Math.sqrt(1 - age);
+        for (const spark of burst.sparks) {
+            const x = Math.round(spark.x + spark.dx * flown);
+            const y = Math.round(spark.y + spark.dy * flown);
+            addPixel(fb, x, y, burst.color, brightness);
+        }
+    };
+
+    //
     // The animation runs forever: scrambling -> solving -> admiring -> ...
     // Call update(now) with the time in milliseconds as often as you like;
     // it returns true when the picture has changed and should be redrawn
@@ -326,6 +390,8 @@ const EightPuzzle = (() => {
         let last_drawn = "";
         let admire_start = -Infinity;
         let backing = 1;
+        let sparks = null;  // the latest burst of sparks, if still going
+        let now_drawn = 0;  // the time of the latest update, for drawing sparks
 
         const startScramble = () => {
             mode = "scrambling";
@@ -364,6 +430,16 @@ const EightPuzzle = (() => {
         const update = (now) => {
             if (move !== null) {
                 move.progress = Math.min(1, (now - move.start) / move.millis);
+                // the sparks start as soon as the tile looks settled; an eased
+                // slide spends its last moments creeping the final fraction of
+                // a pixel, so waiting for the slide to end looks like a delay
+                const eased = settings.ease_slides ? easeInOut(move.progress) : move.progress;
+                const pixels_left = (1 - eased) * tile_step;
+                if (mode === "solving" && settings.sparks && !move.sparked && pixels_left <= 0.25) {
+                    move.sparked = true;
+                    const to = position.indexOf(0);
+                    sparks = makeSparks(position[move.from], to, now);
+                }
                 if (move.progress >= 1) {
                     last_blank = position.indexOf(0);
                     position = slide(position, move.from);
@@ -384,16 +460,24 @@ const EightPuzzle = (() => {
                 backing = Math.round(20 * level) / 20;
             }
 
-            // only redraw when a tile has moved by a whole pixel, or the
-            // backs' brightness has changed
+            // sparks are redrawn in 30 steps over their life
+            now_drawn = now;
+            const spark_step = sparks === null ? -1 : Math.floor(30 * (now - sparks.start) / settings.spark_millis);
+            if (spark_step >= 30) sparks = null;
+
+            // only redraw when a tile has moved by a whole pixel, the backs'
+            // brightness has changed, or the sparks have moved or faded
             const key = position.join("") + (move === null ? "" : `/${move.from}/${slidPixels(move.progress)}`)
-                + `/${backing}`;
+                + `/${backing}/${sparks === null ? "" : spark_step}`;
             const changed = key !== last_drawn;
             last_drawn = key;
             return changed;
         };
 
-        const draw = (fb) => drawPosition(fb, position, move, backing);
+        const draw = (fb) => {
+            drawPosition(fb, position, move, backing);
+            if (sparks !== null) drawSparks(fb, sparks, now_drawn);
+        };
 
         return {
             update,
