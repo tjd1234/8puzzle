@@ -1,5 +1,7 @@
 # 8-puzzle
 
+[See it running here.](https://tjd1234.github.io/8puzzle/)
+
 A constantly moving 8-puzzle, drawn on a 32 x 32 grid of pixels that look like
 the LEDs of a PIXOO-MAX display. It runs forever in three modes:
 
