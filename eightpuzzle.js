@@ -29,6 +29,11 @@ const EightPuzzle = (() => {
         solve_slide_millis: 1000,
         // pause after each move while solving, so each slide reads clearly
         solve_pause_millis: 150,
+        // a sliding tile glides smoothly by blending across neighbouring
+        // pixels (see drawPosition); false moves it a whole pixel at a time,
+        // which needs far fewer frames, e.g. for a display that can only
+        // take a few frames a second
+        blend_slides: true,
         // pauses between the modes
         before_solving_millis: 1200,
         admire_millis: 6000,
@@ -212,57 +217,88 @@ const EightPuzzle = (() => {
         fb[i + 2] = color[2];
     };
 
+    // add `weight` (0 to 1) of a color to a pixel, for blending
+    const addPixel = (fb, x, y, color, weight) => {
+        if (x < 0 || x >= width || y < 0 || y >= height) return;
+        const i = (y * width + x) * 3;
+        fb[i] = Math.min(255, fb[i] + Math.round(color[0] * weight));
+        fb[i + 1] = Math.min(255, fb[i + 1] + Math.round(color[1] * weight));
+        fb[i + 2] = Math.min(255, fb[i + 2] + Math.round(color[2] * weight));
+    };
+
+    const off = [0, 0, 0];
+
     // a tile with its top-left corner at pixel (x, y); its corner pixels
     // are left unlit to round it a little; `backing` (0 to 1) is how
-    // brightly its back is lit, from unlit to its usual dimmed color
-    const drawTile = (fb, tile, x, y, backing = 1) => {
-        const color = tile_colors[tile].map((c) => Math.round(c * tile_dimming * backing));
+    // brightly its back is lit, from unlit to its usual dimmed color.
+    // With a `weight` below 1, the tile is added, that faintly, to what's
+    // already there (see drawPosition).
+    const drawTile = (fb, tile, x, y, backing = 1, weight = 1) => {
+        const back = tile_colors[tile].map((c) => Math.round(c * tile_dimming * backing));
+        const digit = digits[tile];
         const last = tile_size - 1;
         for (let dy = 0; dy < tile_size; dy++) {
             for (let dx = 0; dx < tile_size; dx++) {
                 const corner = (dx === 0 || dx === last) && (dy === 0 || dy === last);
-                if (!corner) setPixel(fb, x + dx, y + dy, color);
+                const digit_row = digit[dy - digit_y];
+                const in_digit = digit_row !== undefined && digit_row[dx - digit_x] === "#";
+                const color = in_digit ? tile_colors[tile] : corner ? off : back;
+                if (weight === 1) {
+                    setPixel(fb, x + dx, y + dy, color);
+                } else {
+                    addPixel(fb, x + dx, y + dy, color, weight);
+                }
             }
         }
-        digits[tile].forEach((row, dy) => {
-            [...row].forEach((c, dx) => {
-                if (c === "#") setPixel(fb, x + digit_x + dx, y + digit_y + dy, tile_colors[tile]);
-            });
-        });
     };
 
     //
-    // how many whole pixels a sliding tile has moved, `progress` (0 to 1)
-    // of the way through its slide; it eases in and out, starting slowly,
+    // how many pixels a sliding tile has moved, `progress` (0 to 1) of the
+    // way through its slide, to the nearest 1/16 of a pixel (see
+    // drawPosition for how part pixels are drawn), or the nearest whole
+    // pixel if settings.blend_slides is false; it eases in and out, starting slowly,
     // speeding up, and slowing to a stop, like a real sliding tile; a
     // slide is only 11 pixels, so a strong (cubic) curve is used, or the
     // change in speed is hard to see
     //
     const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
-    const slidPixels = (progress) => Math.round(easeInOut(progress) * tile_step);
+    const slidPixels = (progress) => {
+        const steps = settings.blend_slides ? 16 : 1;
+        return Math.round(easeInOut(progress) * tile_step * steps) / steps;
+    };
 
     const cellX = (cell) => (cell % size) * tile_step;
     const cellY = (cell) => Math.floor(cell / size) * tile_step;
 
     //
     // draw a position; if a tile is sliding, `move` says which cell it's
-    // leaving and how far (0 to 1) it has gone, and it's drawn snapped to
-    // whole pixels, the way it would look on the real display; `backing`
-    // is passed on to drawTile
+    // leaving and how far (0 to 1) it has gone; `backing` is passed on to
+    // drawTile
+    //
+    // A tile partway between two pixels, e.g. 3.25 pixels along, is drawn
+    // as a blend of the tile 3 pixels along (75%) and 4 pixels along
+    // (25%), so it glides smoothly instead of jumping a pixel at a time.
+    // Only the sliding tile is blended, and it only overlaps unlit pixels
+    // (gaps and the blank cell), so the two copies can simply be added.
     //
     const drawPosition = (fb, position, move = null, backing = 1) => {
         fb.fill(0);
         position.forEach((tile, cell) => {
             if (tile === 0) return;
-            let x = cellX(cell);
-            let y = cellY(cell);
-            if (move !== null && cell === move.from) {
-                const to = position.indexOf(0);
-                const pixels = slidPixels(move.progress);
-                x += Math.sign(cellX(to) - x) * pixels;
-                y += Math.sign(cellY(to) - y) * pixels;
+            const x = cellX(cell);
+            const y = cellY(cell);
+            if (move === null || cell !== move.from) {
+                drawTile(fb, tile, x, y, backing);
+                return;
             }
-            drawTile(fb, tile, x, y, backing);
+            const to = position.indexOf(0);
+            const sx = Math.sign(cellX(to) - x);
+            const sy = Math.sign(cellY(to) - y);
+            const pixels = slidPixels(move.progress);
+            const whole = Math.floor(pixels);
+            const part = pixels - whole;
+            drawTile(fb, tile, x + sx * whole, y + sy * whole, backing, 1 - part);
+            if (part > 0) drawTile(fb, tile, x + sx * (whole + 1), y + sy * (whole + 1), backing, part);
         });
     };
 
