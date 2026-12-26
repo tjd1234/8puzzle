@@ -26,7 +26,7 @@ const EightPuzzle = (() => {
         // a slide is drawn one pixel at a time; these are the milliseconds
         // a whole one-tile slide takes in each mode
         scramble_slide_millis: 180,
-        solve_slide_millis: 650,
+        solve_slide_millis: 1000,
         // pause after each move while solving, so each slide reads clearly
         solve_pause_millis: 150,
         // pauses between the modes
@@ -231,6 +231,16 @@ const EightPuzzle = (() => {
         });
     };
 
+    //
+    // how many whole pixels a sliding tile has moved, `progress` (0 to 1)
+    // of the way through its slide; it eases in and out, starting slowly,
+    // speeding up, and slowing to a stop, like a real sliding tile; a
+    // slide is only 11 pixels, so a strong (cubic) curve is used, or the
+    // change in speed is hard to see
+    //
+    const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+    const slidPixels = (progress) => Math.round(easeInOut(progress) * tile_step);
+
     const cellX = (cell) => (cell % size) * tile_step;
     const cellY = (cell) => Math.floor(cell / size) * tile_step;
 
@@ -248,7 +258,7 @@ const EightPuzzle = (() => {
             let y = cellY(cell);
             if (move !== null && cell === move.from) {
                 const to = position.indexOf(0);
-                const pixels = Math.round(move.progress * tile_step);
+                const pixels = slidPixels(move.progress);
                 x += Math.sign(cellX(to) - x) * pixels;
                 y += Math.sign(cellY(to) - y) * pixels;
             }
@@ -335,7 +345,7 @@ const EightPuzzle = (() => {
 
             // only redraw when a tile has moved by a whole pixel, or the
             // backs' brightness has changed
-            const key = position.join("") + (move === null ? "" : `/${move.from}/${Math.round(move.progress * tile_step)}`)
+            const key = position.join("") + (move === null ? "" : `/${move.from}/${slidPixels(move.progress)}`)
                 + `/${backing}`;
             const changed = key !== last_drawn;
             last_drawn = key;
