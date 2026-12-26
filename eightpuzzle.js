@@ -49,9 +49,9 @@ const EightPuzzle = (() => {
         // this range); further looks like a bigger impact
         dust_min_distance: 1,
         dust_max_distance: 2.5,
-        dust_millis: 700,
+        dust_millis: 1200,
         // how bright the dust gets, from 0 to 1
-        dust_brightness: 0.8,
+        dust_brightness: 0.5,
         // how much the dust takes the colors of the tiles, from 0 (plain
         // neutral grey) to 1 (the tiles' own colors; see makeDust)
         dust_tint: 0,
@@ -411,9 +411,10 @@ const EightPuzzle = (() => {
     const drawDust = (fb, puff, now) => {
         const age = (now - puff.start) / settings.dust_millis;
         if (age >= 1) return;
-        // the grains drift out, slowing as they go; the puff rises quickly
+        // the grains drift out, slowing gently as they go (they start at
+        // about the speed of a tile as it settles); the puff rises quickly
         // but softly to full brightness, then slowly fades
-        const drifted = 1 - (1 - age) * (1 - age);
+        const drifted = Math.sin(age * Math.PI / 2);
         const rise = Math.min(1, age / 0.15);
         const fade = Math.min(1, (1 - age) / 0.85);
         const brightness = settings.dust_brightness * Math.sin(rise * Math.PI / 2) * fade * fade;
