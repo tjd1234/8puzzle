@@ -41,6 +41,9 @@ const EightPuzzle = (() => {
         // from around it, as if it had settled snugly into place; false
         // turns it off
         dust: true,
+        // the same while scrambling, when tiles land every fraction of a
+        // second
+        dust_when_scrambling: false,
         dust_grains: 4,
         // how far, in pixels, each grain drifts out (picked at random in
         // this range); further looks like a bigger impact
@@ -406,7 +409,7 @@ const EightPuzzle = (() => {
         let last_drawn = "";
         let admire_start = -Infinity;
         let backing = 1;
-        let dust = null;    // the latest puff of dust, if still going
+        let dust = [];      // puffs of dust still drifting (they can overlap)
         let now_drawn = 0;  // the time of the latest update, for drawing dust
 
         const startScramble = () => {
@@ -451,10 +454,11 @@ const EightPuzzle = (() => {
                 // a pixel, so waiting for the slide to end looks like a delay
                 const eased = settings.ease_slides ? easeInOut(move.progress) : move.progress;
                 const pixels_left = (1 - eased) * tile_step;
-                if (mode === "solving" && settings.dust && !move.dusted && pixels_left <= 0.25) {
+                const wants_dust = mode === "solving" ? settings.dust : settings.dust_when_scrambling;
+                if (wants_dust && !move.dusted && pixels_left <= 0.25) {
                     move.dusted = true;
                     const to = position.indexOf(0);
-                    dust = makeDust(position[move.from], to, now);
+                    dust.push(makeDust(position[move.from], to, now));
                 }
                 if (move.progress >= 1) {
                     last_blank = position.indexOf(0);
@@ -478,13 +482,13 @@ const EightPuzzle = (() => {
 
             // dust is redrawn in 40 steps over its life
             now_drawn = now;
-            const dust_step = dust === null ? -1 : Math.floor(40 * (now - dust.start) / settings.dust_millis);
-            if (dust_step >= 40) dust = null;
+            dust = dust.filter((puff) => now - puff.start < settings.dust_millis);
+            const dust_steps = dust.map((puff) => Math.floor(40 * (now - puff.start) / settings.dust_millis));
 
             // only redraw when a tile has moved by a whole pixel, the backs'
             // brightness has changed, or the dust has drifted or faded
             const key = position.join("") + (move === null ? "" : `/${move.from}/${slidPixels(move.progress)}`)
-                + `/${backing}/${dust === null ? "" : dust_step}`;
+                + `/${backing}/${dust_steps.join(",")}`;
             const changed = key !== last_drawn;
             last_drawn = key;
             return changed;
@@ -492,7 +496,7 @@ const EightPuzzle = (() => {
 
         const draw = (fb) => {
             drawPosition(fb, position, move, backing);
-            if (dust !== null) drawDust(fb, dust, now_drawn);
+            for (const puff of dust) drawDust(fb, puff, now_drawn);
         };
 
         return {

@@ -55,6 +55,8 @@
 		<label><input type="checkbox" id="ease_slides"> Ease slides (start slowly, slow to a stop)</label>
 		&nbsp;
 		<label><input type="checkbox" id="dust"> Puff of dust when a tile lands</label>
+		&nbsp;
+		<label><input type="checkbox" id="dust_when_scrambling"> Dust while scrambling too</label>
 	</p>
 
 	<script>
@@ -76,6 +78,12 @@
 		dust_checkbox.checked = EightPuzzle.settings.dust;
 		dust_checkbox.addEventListener("change", () => {
 			EightPuzzle.settings.dust = dust_checkbox.checked;
+		});
+
+		const scramble_dust_checkbox = document.getElementById("dust_when_scrambling");
+		scramble_dust_checkbox.checked = EightPuzzle.settings.dust_when_scrambling;
+		scramble_dust_checkbox.addEventListener("change", () => {
+			EightPuzzle.settings.dust_when_scrambling = scramble_dust_checkbox.checked;
 		});
 
 		const frame = (now) => {
