@@ -37,14 +37,18 @@ const EightPuzzle = (() => {
         // which needs far fewer frames, e.g. for a display that can only
         // take a few frames a second
         blend_slides: true,
-        // when a tile lands while solving, a little burst of sparks flies
-        // out from around it, as if it had snapped into place; false turns
-        // the sparks off
-        sparks: true,
-        spark_count: 12,
-        spark_millis: 500,
-        // the gap around the landed tile flashes this long as it lands
-        flash_millis: 180,
+        // when a tile lands while solving, a small puff of dust drifts out
+        // from around it, as if it had settled snugly into place; false
+        // turns it off
+        dust: true,
+        dust_grains: 4,
+        // how far, in pixels, each grain drifts out (picked at random in
+        // this range); further looks like a bigger impact
+        dust_min_distance: 1,
+        dust_max_distance: 2.5,
+        dust_millis: 700,
+        // how bright the dust gets, from 0 to 1
+        dust_brightness: 0.8,
         // pauses between the modes
         before_solving_millis: 1200,
         admire_millis: 6000,
@@ -316,22 +320,24 @@ const EightPuzzle = (() => {
     };
 
     //
-    // Sparks: a little burst when a tile lands. The gap around the tile
-    // flashes briefly, and each spark starts in that gap, flies straight
-    // outward (with a little spread) for 2 to 5 pixels, and fades out. They're warm white
-    // tinted with the tile's color, and are added on top of whatever is
-    // underneath, so they can pass over neighbouring tiles.
+    // Dust: a small puff when a tile lands. Each grain starts in the
+    // 1-pixel gap just outside the tile, drifts outward (with a little
+    // spread) for a pixel or two, slowing as it goes, and fades away. The
+    // grains are a dim, dusty grey with a hint of the tile's color, and
+    // each is blended across the pixels around it, so the puff looks soft
+    // rather than like sharp points of light. They're added on top of
+    // whatever is underneath, so they can drift over neighbouring tiles.
     //
-    const spark_white = [255, 240, 200];
+    const dust_grey = [170, 155, 135];
 
-    const makeSparks = (tile, cell, now) => {
+    const makeDust = (tile, cell, now) => {
         const x0 = cellX(cell) - 1;        // the ring of pixels just outside
         const y0 = cellY(cell) - 1;        // the tile, 12 x 12
         const x1 = x0 + tile_size + 1;
         const y1 = y0 + tile_size + 1;
         const cx = (x0 + x1) / 2;
         const cy = (y0 + y1) / 2;
-        const color = spark_white.map((c, i) => Math.round((c + tile_colors[tile][i]) / 2));
+        const color = dust_grey.map((c, i) => Math.round(0.75 * c + 0.25 * tile_colors[tile][i]));
         // the ring's pixels that are on the display (a tile at the edge of
         // the display has part of its ring off it)
         const ring = [];
@@ -341,33 +347,43 @@ const EightPuzzle = (() => {
                 if (on_ring && x >= 0 && x < width && y >= 0 && y < height) ring.push([x, y]);
             }
         }
-        const sparks = [];
-        for (let i = 0; i < settings.spark_count; i++) {
+        const grains = [];
+        for (let i = 0; i < settings.dust_grains; i++) {
             const [x, y] = randomChoice(ring);
             // outward from the tile's centre, spread a little
             const angle = Math.atan2(y - cy, x - cx) + (Math.random() - 0.5) * 0.8;
-            const distance = 2 + Math.random() * 3;
-            sparks.push({ x, y, dx: Math.cos(angle) * distance, dy: Math.sin(angle) * distance });
+            const distance = settings.dust_min_distance
+                + Math.random() * (settings.dust_max_distance - settings.dust_min_distance);
+            grains.push({ x, y, dx: Math.cos(angle) * distance, dy: Math.sin(angle) * distance });
         }
-        return { start: now, color, ring, sparks };
+        return { start: now, color, grains };
     };
 
-    // draw a burst as it is at time `now`
-    const drawSparks = (fb, burst, now) => {
-        const millis = now - burst.start;
-        const flash = 1 - millis / settings.flash_millis;
-        if (flash > 0) {
-            for (const [x, y] of burst.ring) addPixel(fb, x, y, burst.color, 0.7 * flash);
-        }
-        const age = millis / settings.spark_millis;
+    // add `weight` of a color at a point between pixels, shared among the
+    // four pixels around it by how close it is to each
+    const addSoftPixel = (fb, x, y, color, weight) => {
+        const left = Math.floor(x);
+        const top = Math.floor(y);
+        const fx = x - left;
+        const fy = y - top;
+        addPixel(fb, left, top, color, weight * (1 - fx) * (1 - fy));
+        addPixel(fb, left + 1, top, color, weight * fx * (1 - fy));
+        addPixel(fb, left, top + 1, color, weight * (1 - fx) * fy);
+        addPixel(fb, left + 1, top + 1, color, weight * fx * fy);
+    };
+
+    // draw a puff of dust as it is at time `now`
+    const drawDust = (fb, puff, now) => {
+        const age = (now - puff.start) / settings.dust_millis;
         if (age >= 1) return;
-        // they slow down as they fly out, and stay bright until near the end
-        const flown = 1 - (1 - age) * (1 - age);
-        const brightness = Math.sqrt(1 - age);
-        for (const spark of burst.sparks) {
-            const x = Math.round(spark.x + spark.dx * flown);
-            const y = Math.round(spark.y + spark.dy * flown);
-            addPixel(fb, x, y, burst.color, brightness);
+        // the grains drift out, slowing as they go; the puff rises quickly
+        // but softly to full brightness, then slowly fades
+        const drifted = 1 - (1 - age) * (1 - age);
+        const rise = Math.min(1, age / 0.15);
+        const fade = Math.min(1, (1 - age) / 0.85);
+        const brightness = settings.dust_brightness * Math.sin(rise * Math.PI / 2) * fade * fade;
+        for (const grain of puff.grains) {
+            addSoftPixel(fb, grain.x + grain.dx * drifted, grain.y + grain.dy * drifted, puff.color, brightness);
         }
     };
 
@@ -390,8 +406,8 @@ const EightPuzzle = (() => {
         let last_drawn = "";
         let admire_start = -Infinity;
         let backing = 1;
-        let sparks = null;  // the latest burst of sparks, if still going
-        let now_drawn = 0;  // the time of the latest update, for drawing sparks
+        let dust = null;    // the latest puff of dust, if still going
+        let now_drawn = 0;  // the time of the latest update, for drawing dust
 
         const startScramble = () => {
             mode = "scrambling";
@@ -430,15 +446,15 @@ const EightPuzzle = (() => {
         const update = (now) => {
             if (move !== null) {
                 move.progress = Math.min(1, (now - move.start) / move.millis);
-                // the sparks start as soon as the tile looks settled; an eased
+                // the dust starts as soon as the tile looks settled; an eased
                 // slide spends its last moments creeping the final fraction of
                 // a pixel, so waiting for the slide to end looks like a delay
                 const eased = settings.ease_slides ? easeInOut(move.progress) : move.progress;
                 const pixels_left = (1 - eased) * tile_step;
-                if (mode === "solving" && settings.sparks && !move.sparked && pixels_left <= 0.25) {
-                    move.sparked = true;
+                if (mode === "solving" && settings.dust && !move.dusted && pixels_left <= 0.25) {
+                    move.dusted = true;
                     const to = position.indexOf(0);
-                    sparks = makeSparks(position[move.from], to, now);
+                    dust = makeDust(position[move.from], to, now);
                 }
                 if (move.progress >= 1) {
                     last_blank = position.indexOf(0);
@@ -460,15 +476,15 @@ const EightPuzzle = (() => {
                 backing = Math.round(20 * level) / 20;
             }
 
-            // sparks are redrawn in 30 steps over their life
+            // dust is redrawn in 40 steps over its life
             now_drawn = now;
-            const spark_step = sparks === null ? -1 : Math.floor(30 * (now - sparks.start) / settings.spark_millis);
-            if (spark_step >= 30) sparks = null;
+            const dust_step = dust === null ? -1 : Math.floor(40 * (now - dust.start) / settings.dust_millis);
+            if (dust_step >= 40) dust = null;
 
             // only redraw when a tile has moved by a whole pixel, the backs'
-            // brightness has changed, or the sparks have moved or faded
+            // brightness has changed, or the dust has drifted or faded
             const key = position.join("") + (move === null ? "" : `/${move.from}/${slidPixels(move.progress)}`)
-                + `/${backing}/${sparks === null ? "" : spark_step}`;
+                + `/${backing}/${dust === null ? "" : dust_step}`;
             const changed = key !== last_drawn;
             last_drawn = key;
             return changed;
@@ -476,7 +492,7 @@ const EightPuzzle = (() => {
 
         const draw = (fb) => {
             drawPosition(fb, position, move, backing);
-            if (sparks !== null) drawSparks(fb, sparks, now_drawn);
+            if (dust !== null) drawDust(fb, dust, now_drawn);
         };
 
         return {

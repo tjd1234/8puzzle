@@ -54,7 +54,7 @@
 	<p id="controls">
 		<label><input type="checkbox" id="ease_slides"> Ease slides (start slowly, slow to a stop)</label>
 		&nbsp;
-		<label><input type="checkbox" id="sparks"> Sparks when a tile lands</label>
+		<label><input type="checkbox" id="dust"> Puff of dust when a tile lands</label>
 	</p>
 
 	<script>
@@ -71,11 +71,11 @@
 			EightPuzzle.settings.ease_slides = ease_checkbox.checked;
 		});
 
-		// the sparks checkbox takes effect from the next tile that lands
-		const sparks_checkbox = document.getElementById("sparks");
-		sparks_checkbox.checked = EightPuzzle.settings.sparks;
-		sparks_checkbox.addEventListener("change", () => {
-			EightPuzzle.settings.sparks = sparks_checkbox.checked;
+		// the dust checkbox takes effect from the next tile that lands
+		const dust_checkbox = document.getElementById("dust");
+		dust_checkbox.checked = EightPuzzle.settings.dust;
+		dust_checkbox.addEventListener("change", () => {
+			EightPuzzle.settings.dust = dust_checkbox.checked;
 		});
 
 		const frame = (now) => {
