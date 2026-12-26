@@ -1,0 +1,381 @@
+// eightpuzzle.js
+//
+// A constantly moving 8-puzzle, drawn on a 32 x 32 grid of pixels that look
+// like the LEDs of a PIXOO-MAX display. Plain JavaScript, no build step.
+//
+// The program is in three parts, so the display can later be swapped for a
+// real PIXOO-MAX:
+//
+//   1. the puzzle: positions, moves, and a table of each position's
+//      distance from the solved position, used to scramble and to solve
+//   2. the animation: the scrambling -> solving -> admiring cycle, which
+//      draws each frame into a 32 x 32 RGB framebuffer
+//   3. the display: shows the framebuffer on a canvas as LED pixels
+//
+// Only part 3 knows about the web page.
+
+"use strict";
+
+const EightPuzzle = (() => {
+
+    //
+    // Settings
+    //
+
+    const settings = {
+        // a slide is drawn one pixel at a time; these are the milliseconds
+        // a whole one-tile slide takes in each mode
+        scramble_slide_millis: 180,
+        solve_slide_millis: 650,
+        // pause after each move while solving, so each slide reads clearly
+        solve_pause_millis: 150,
+        // pauses between the modes
+        before_solving_millis: 1200,
+        admire_millis: 6000,
+        // scrambling stops once the puzzle is at least this many moves from
+        // solved (the most any position needs is 31); a new goal is picked
+        // in this range for each scramble
+        min_scramble_distance: 20,
+        max_scramble_distance: 26,
+        // a scramble gives up and starts solving after this many moves
+        max_scramble_moves: 400,
+    };
+
+    //
+    // Part 1: the puzzle
+    //
+    // A position is an array of 9 numbers, read left to right and top to
+    // bottom; 1 to 8 are the tiles and 0 is the blank.
+    //
+
+    const solved = [1, 2, 3, 4, 5, 6, 7, 8, 0];
+    const size = 3;
+
+    // the cells a tile at cell i can slide to (orthogonally adjacent)
+    const neighbours = Array.from({ length: 9 }, (_, i) => {
+        const row = Math.floor(i / size);
+        const col = i % size;
+        const result = [];
+        if (row > 0) result.push(i - size);
+        if (row < size - 1) result.push(i + size);
+        if (col > 0) result.push(i - 1);
+        if (col < size - 1) result.push(i + 1);
+        return result;
+    });
+
+    // the position after the tile at cell `from` slides into the blank
+    const slide = (position, from) => {
+        const next = [...position];
+        const blank = next.indexOf(0);
+        next[blank] = next[from];
+        next[from] = 0;
+        return next;
+    };
+
+    // each of the 9! orderings gets a unique number, its rank (Lehmer code)
+    const factorial = [1, 1, 2, 6, 24, 120, 720, 5040, 40320];
+
+    const rank = (position) => {
+        let r = 0;
+        for (let i = 0; i < 9; i++) {
+            let smaller_after = 0;
+            for (let j = i + 1; j < 9; j++) {
+                if (position[j] < position[i]) smaller_after++;
+            }
+            r += smaller_after * factorial[8 - i];
+        }
+        return r;
+    };
+
+    const unrank = (r) => {
+        const unused = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+        const position = [];
+        for (let i = 0; i < 9; i++) {
+            const f = factorial[8 - i];
+            const k = Math.floor(r / f);
+            r %= f;
+            position.push(unused.splice(k, 1)[0]);
+        }
+        return position;
+    };
+
+    //
+    // The distance (fewest moves) from every position to the solved one,
+    // found by a breadth-first search outward from the solved position.
+    // Only half of the 9! orderings can be reached; the rest stay at
+    // `unreachable`. This takes a fraction of a second.
+    //
+    const unreachable = 255;
+
+    const makeDistanceTable = () => {
+        const distance = new Uint8Array(362880).fill(unreachable);
+        const queue = new Int32Array(181440);
+        let head = 0;
+        let tail = 0;
+        const start = rank(solved);
+        distance[start] = 0;
+        queue[tail++] = start;
+        while (head < tail) {
+            const r = queue[head++];
+            const position = unrank(r);
+            const blank = position.indexOf(0);
+            for (const from of neighbours[blank]) {
+                const next = rank(slide(position, from));
+                if (distance[next] === unreachable) {
+                    distance[next] = distance[r] + 1;
+                    queue[tail++] = next;
+                }
+            }
+        }
+        return distance;
+    };
+
+    const distance_table = makeDistanceTable();
+    const distanceToSolved = (position) => distance_table[rank(position)];
+
+    const randomChoice = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    const randomIntBetween = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+
+    // a random move that doesn't undo the last one; last_blank is where
+    // the blank was before the last move (or -1)
+    const scrambleMove = (position, last_blank) => {
+        const blank = position.indexOf(0);
+        return randomChoice(neighbours[blank].filter((from) => from !== last_blank));
+    };
+
+    // a move that takes the position one step closer to solved; when
+    // several do, one is picked at random so solves don't all look alike
+    const solveMove = (position) => {
+        const d = distanceToSolved(position);
+        const blank = position.indexOf(0);
+        return randomChoice(neighbours[blank].filter((from) => distanceToSolved(slide(position, from)) === d - 1));
+    };
+
+    //
+    // Part 2: the animation, drawn into a 32 x 32 framebuffer
+    //
+    // The framebuffer holds 3 bytes (red, green, blue) per pixel, row by
+    // row; 0, 0, 0 is an unlit pixel.
+    //
+
+    const width = 32;
+    const height = 32;
+
+    // each tile is 10 x 10 pixels, with a 1-pixel unlit gap between tiles:
+    // 3 * 10 + 2 = 32
+    const tile_size = 10;
+    const tile_step = tile_size + 1;
+
+    // one bright color per tile, so tiles can be followed as they move
+    const tile_colors = [
+        null,             // the blank
+        [255, 60, 50],    // 1 red
+        [255, 140, 0],    // 2 orange
+        [255, 215, 0],    // 3 yellow
+        [60, 220, 60],    // 4 green
+        [0, 210, 210],    // 5 cyan
+        [40, 110, 255],   // 6 blue
+        [160, 80, 255],   // 7 purple
+        [255, 80, 180],   // 8 pink
+    ];
+
+    // each tile is a dim version of its color, with its digit in the full
+    // color; bright digits on dim tiles are easier to read on LEDs than
+    // dark digits on bright tiles
+    const tile_dimming = 0.3;
+
+    // 5 x 7 digits
+    const digits = {
+        1: ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
+        2: [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
+        3: ["#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###."],
+        4: ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
+        5: ["#####", "#....", "####.", "....#", "....#", "#...#", ".###."],
+        6: ["..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###."],
+        7: ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
+        8: [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
+    };
+    const digit_x = 3;  // where the digit goes in its tile
+    const digit_y = 2;
+
+    const makeFramebuffer = () => new Uint8Array(width * height * 3);
+
+    const setPixel = (fb, x, y, color) => {
+        if (x < 0 || x >= width || y < 0 || y >= height) return;
+        const i = (y * width + x) * 3;
+        fb[i] = color[0];
+        fb[i + 1] = color[1];
+        fb[i + 2] = color[2];
+    };
+
+    // a tile with its top-left corner at pixel (x, y); its corner pixels
+    // are left unlit to round it a little
+    const drawTile = (fb, tile, x, y) => {
+        const color = tile_colors[tile].map((c) => Math.round(c * tile_dimming));
+        const last = tile_size - 1;
+        for (let dy = 0; dy < tile_size; dy++) {
+            for (let dx = 0; dx < tile_size; dx++) {
+                const corner = (dx === 0 || dx === last) && (dy === 0 || dy === last);
+                if (!corner) setPixel(fb, x + dx, y + dy, color);
+            }
+        }
+        digits[tile].forEach((row, dy) => {
+            [...row].forEach((c, dx) => {
+                if (c === "#") setPixel(fb, x + digit_x + dx, y + digit_y + dy, tile_colors[tile]);
+            });
+        });
+    };
+
+    const cellX = (cell) => (cell % size) * tile_step;
+    const cellY = (cell) => Math.floor(cell / size) * tile_step;
+
+    //
+    // draw a position; if a tile is sliding, `move` says which cell it's
+    // leaving and how far (0 to 1) it has gone, and it's drawn snapped to
+    // whole pixels, the way it would look on the real display
+    //
+    const drawPosition = (fb, position, move = null) => {
+        fb.fill(0);
+        position.forEach((tile, cell) => {
+            if (tile === 0) return;
+            let x = cellX(cell);
+            let y = cellY(cell);
+            if (move !== null && cell === move.from) {
+                const to = position.indexOf(0);
+                const pixels = Math.round(move.progress * tile_step);
+                x += Math.sign(cellX(to) - x) * pixels;
+                y += Math.sign(cellY(to) - y) * pixels;
+            }
+            drawTile(fb, tile, x, y);
+        });
+    };
+
+    //
+    // The animation runs forever: scrambling -> solving -> admiring -> ...
+    // Call update(now) with the time in milliseconds as often as you like;
+    // it returns true when the picture has changed and should be redrawn
+    // with draw(fb).
+    //
+    const makeAnimation = () => {
+        let position = [...solved];
+        let mode = "admiring";
+        let wait_until = 0;          // pause until this time
+        let move = null;             // { from, start, millis, progress }
+        // where the blank was before the most recent move; sliding the tile
+        // there back would undo that move
+        let last_blank = -1;
+        let scramble_goal = 0;
+        let scramble_moves = 0;
+        let last_drawn = "";
+
+        const startScramble = () => {
+            mode = "scrambling";
+            scramble_moves = 0;
+            scramble_goal = randomIntBetween(settings.min_scramble_distance, settings.max_scramble_distance);
+        };
+
+        const startMove = (from, now, millis) => {
+            move = { from, start: now, millis, progress: 0 };
+        };
+
+        // pick the next move, or the next mode
+        const next = (now) => {
+            if (mode === "scrambling") {
+                const d = distanceToSolved(position);
+                if (d >= scramble_goal || scramble_moves >= settings.max_scramble_moves) {
+                    mode = "solving";
+                    wait_until = now + settings.before_solving_millis;
+                    return;
+                }
+                scramble_moves++;
+                startMove(scrambleMove(position, last_blank), now, settings.scramble_slide_millis);
+            } else if (mode === "solving") {
+                if (distanceToSolved(position) === 0) {
+                    mode = "admiring";
+                    wait_until = now + settings.admire_millis;
+                    return;
+                }
+                startMove(solveMove(position), now, settings.solve_slide_millis);
+            } else {
+                startScramble();
+            }
+        };
+
+        const update = (now) => {
+            if (move !== null) {
+                move.progress = Math.min(1, (now - move.start) / move.millis);
+                if (move.progress >= 1) {
+                    last_blank = position.indexOf(0);
+                    position = slide(position, move.from);
+                    move = null;
+                    if (mode === "solving") wait_until = now + settings.solve_pause_millis;
+                }
+            }
+            if (move === null && now >= wait_until) next(now);
+
+            // only redraw when a tile has moved by a whole pixel
+            const key = position.join("") + (move === null ? "" : `/${move.from}/${Math.round(move.progress * tile_step)}`);
+            const changed = key !== last_drawn;
+            last_drawn = key;
+            return changed;
+        };
+
+        const draw = (fb) => drawPosition(fb, position, move);
+
+        return {
+            update,
+            draw,
+            mode: () => mode,
+            position: () => [...position],
+            distance: () => distanceToSolved(position),
+        };
+    };
+
+    //
+    // Part 3: show a framebuffer on a canvas, each pixel drawn as a square
+    // LED with a thin dark grid between them, like the PIXOO-MAX
+    //
+    const makeCanvasDisplay = (canvas, led_size = 20) => {
+        canvas.width = width * led_size;
+        canvas.height = height * led_size;
+        const context = canvas.getContext("2d");
+        const gap = Math.max(1, Math.round(led_size * 0.12));
+        const radius = led_size * 0.15;
+        const unlit = "#161616";  // an LED that is off is dark, not black
+
+        const show = (fb) => {
+            context.fillStyle = "#000";
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const i = (y * width + x) * 3;
+                    const r = fb[i], g = fb[i + 1], b = fb[i + 2];
+                    context.fillStyle = (r | g | b) === 0 ? unlit : `rgb(${r}, ${g}, ${b})`;
+                    context.beginPath();
+                    context.roundRect(x * led_size + gap / 2, y * led_size + gap / 2,
+                        led_size - gap, led_size - gap, radius);
+                    context.fill();
+                }
+            }
+        };
+
+        return { show };
+    };
+
+    return {
+        settings,
+        solved,
+        slide,
+        neighbours,
+        rank,
+        unrank,
+        distanceToSolved,
+        distance_table,
+        unreachable,
+        width,
+        height,
+        makeFramebuffer,
+        makeAnimation,
+        makeCanvasDisplay,
+    };
+})();

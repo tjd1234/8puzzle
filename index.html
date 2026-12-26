@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>8-puzzle</title>
+	<style>
+		html, body {
+			height: 100%;
+			margin: 0;
+		}
+		body {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: 14px;
+			background: #2a2a2a;
+			color: #aaa;
+			font-family: Helvetica, Arial, sans-serif;
+		}
+		/* the display's frame, like the PIXOO-MAX's case */
+		#frame {
+			padding: 3vmin;
+			background: #050505;
+			border-radius: 2vmin;
+			box-shadow: 0 6px 30px rgba(0, 0, 0, 0.6);
+		}
+		#display {
+			display: block;
+			width: min(80vmin, 640px);
+			height: min(80vmin, 640px);
+		}
+		#status {
+			margin: 0;
+			font-size: 15px;
+			letter-spacing: 0.05em;
+		}
+	</style>
+	<script src="eightpuzzle.js"></script>
+</head>
+<body>
+	<div id="frame">
+		<canvas id="display">An animated 8-puzzle (your browser does not support the canvas).</canvas>
+	</div>
+	<p id="status"></p>
+
+	<script>
+		"use strict";
+		const animation = EightPuzzle.makeAnimation();
+		const display = EightPuzzle.makeCanvasDisplay(document.getElementById("display"));
+		const framebuffer = EightPuzzle.makeFramebuffer();
+		const status = document.getElementById("status");
+
+		const frame = (now) => {
+			if (animation.update(now)) {
+				animation.draw(framebuffer);
+				display.show(framebuffer);
+				status.textContent = `${animation.mode()} · ${animation.distance()} moves from solved`;
+			}
+			requestAnimationFrame(frame);
+		};
+		requestAnimationFrame(frame);
+	</script>
+</body>
+</html>
