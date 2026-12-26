@@ -327,7 +327,7 @@ const EightPuzzle = (() => {
 
     //
     // Dust: a small puff when a tile lands. Each grain starts in the
-    // 1-pixel gap just outside the tile, drifts outward (with a little
+    // 1-pixel gap just outside the tile's leading edge, drifts outward (with a little
     // spread) for a pixel or two, slowing as it goes, and fades away. The
     // grains are a dim, dusty version of the tile's color (see
     // settings.dust_tint), and each is blended across the pixels around
@@ -336,7 +336,10 @@ const EightPuzzle = (() => {
     //
     const dust_grey = [170, 155, 135];
 
-    const makeDust = (tile, cell, now) => {
+    // a puff for `tile`, which slid from cell `from` and landed in cell
+    // `cell`; the dust comes from the tile's leading edge, the one that
+    // stopped it
+    const makeDust = (tile, from, cell, now) => {
         const x0 = cellX(cell) - 1;        // the ring of pixels just outside
         const y0 = cellY(cell) - 1;        // the tile, 12 x 12
         const x1 = x0 + tile_size + 1;
@@ -354,9 +357,22 @@ const EightPuzzle = (() => {
                 if (on_ring && x >= 0 && x < width && y >= 0 && y < height) ring.push([x, y]);
             }
         }
+        // the direction the tile moved: -1, 0, or 1 across and down
+        const mx = Math.sign(cellX(cell) - cellX(from));
+        const my = Math.sign(cellY(cell) - cellY(from));
+        // the ring pixels along the leading edge, in the gap the tile closed
+        // up against
+        const lead_x = mx === 1 ? x1 : x0;
+        const lead_y = my === 1 ? y1 : y0;
+        let starts = ring.filter(([x, y]) => (mx !== 0 && x === lead_x) || (my !== 0 && y === lead_y));
+        // if the tile slid to the edge of the display, that gap is off the
+        // display, so the dust squeezes out of the two leading corners
+        if (starts.length === 0) {
+            starts = ring.filter(([x, y]) => (mx !== 0 && Math.abs(x - lead_x) <= 2) || (my !== 0 && Math.abs(y - lead_y) <= 2));
+        }
         const grains = [];
         for (let i = 0; i < settings.dust_grains; i++) {
-            const [x, y] = randomChoice(ring);
+            const [x, y] = randomChoice(starts);
             // outward from the tile's centre, spread a little
             const angle = Math.atan2(y - cy, x - cx) + (Math.random() - 0.5) * 0.8;
             const distance = settings.dust_min_distance
@@ -462,7 +478,7 @@ const EightPuzzle = (() => {
                 if (wants_dust && !move.dusted && pixels_left <= 0.25) {
                     move.dusted = true;
                     const to = position.indexOf(0);
-                    dust.push(makeDust(position[move.from], to, now));
+                    dust.push(makeDust(position[move.from], move.from, to, now));
                 }
                 if (move.progress >= 1) {
                     last_blank = position.indexOf(0);
