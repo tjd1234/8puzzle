@@ -29,6 +29,9 @@ const EightPuzzle = (() => {
         solve_slide_millis: 1000,
         // pause after each move while solving, so each slide reads clearly
         solve_pause_millis: 150,
+        // sliding tiles start slowly, speed up, and slow to a stop; false
+        // slides them at a constant speed
+        ease_slides: true,
         // a sliding tile glides smoothly by blending across neighbouring
         // pixels (see drawPosition); false moves it a whole pixel at a time,
         // which needs far fewer frames, e.g. for a display that can only
@@ -256,7 +259,8 @@ const EightPuzzle = (() => {
     // how many pixels a sliding tile has moved, `progress` (0 to 1) of the
     // way through its slide, to the nearest 1/16 of a pixel (see
     // drawPosition for how part pixels are drawn), or the nearest whole
-    // pixel if settings.blend_slides is false; it eases in and out, starting slowly,
+    // pixel if settings.blend_slides is false; unless settings.ease_slides
+    // is false, it eases in and out, starting slowly,
     // speeding up, and slowing to a stop, like a real sliding tile; a
     // slide is only 11 pixels, so a strong (cubic) curve is used, or the
     // change in speed is hard to see
@@ -264,7 +268,8 @@ const EightPuzzle = (() => {
     const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
     const slidPixels = (progress) => {
         const steps = settings.blend_slides ? 16 : 1;
-        return Math.round(easeInOut(progress) * tile_step * steps) / steps;
+        const eased = settings.ease_slides ? easeInOut(progress) : progress;
+        return Math.round(eased * tile_step * steps) / steps;
     };
 
     const cellX = (cell) => (cell % size) * tile_step;

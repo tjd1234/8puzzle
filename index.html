@@ -36,6 +36,13 @@
 			font-size: 15px;
 			letter-spacing: 0.05em;
 		}
+		#controls {
+			margin: 0;
+			font-size: 14px;
+		}
+		#controls label {
+			cursor: pointer;
+		}
 	</style>
 	<script src="eightpuzzle.js"></script>
 </head>
@@ -44,6 +51,9 @@
 		<canvas id="display">An animated 8-puzzle (your browser does not support the canvas).</canvas>
 	</div>
 	<p id="status"></p>
+	<p id="controls">
+		<label><input type="checkbox" id="ease_slides"> Ease slides (start slowly, slow to a stop)</label>
+	</p>
 
 	<script>
 		"use strict";
@@ -51,6 +61,13 @@
 		const display = EightPuzzle.makeCanvasDisplay(document.getElementById("display"));
 		const framebuffer = EightPuzzle.makeFramebuffer();
 		const status = document.getElementById("status");
+
+		// the checkbox turns easing on and off; it takes effect right away
+		const ease_checkbox = document.getElementById("ease_slides");
+		ease_checkbox.checked = EightPuzzle.settings.ease_slides;
+		ease_checkbox.addEventListener("change", () => {
+			EightPuzzle.settings.ease_slides = ease_checkbox.checked;
+		});
 
 		const frame = (now) => {
 			if (animation.update(now)) {
