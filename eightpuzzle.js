@@ -52,6 +52,9 @@ const EightPuzzle = (() => {
         dust_millis: 700,
         // how bright the dust gets, from 0 to 1
         dust_brightness: 0.8,
+        // how much the dust takes the color of the tile that landed, from 0
+        // (plain dusty grey) to 1 (the tile's own color)
+        dust_tint: 0.8,
         // pauses between the modes
         before_solving_millis: 1200,
         admire_millis: 6000,
@@ -326,9 +329,9 @@ const EightPuzzle = (() => {
     // Dust: a small puff when a tile lands. Each grain starts in the
     // 1-pixel gap just outside the tile, drifts outward (with a little
     // spread) for a pixel or two, slowing as it goes, and fades away. The
-    // grains are a dim, dusty grey with a hint of the tile's color, and
-    // each is blended across the pixels around it, so the puff looks soft
-    // rather than like sharp points of light. They're added on top of
+    // grains are a dim, dusty version of the tile's color (see
+    // settings.dust_tint), and each is blended across the pixels around
+    // it, so the puff looks soft rather than like sharp points of light. They're added on top of
     // whatever is underneath, so they can drift over neighbouring tiles.
     //
     const dust_grey = [170, 155, 135];
@@ -340,7 +343,8 @@ const EightPuzzle = (() => {
         const y1 = y0 + tile_size + 1;
         const cx = (x0 + x1) / 2;
         const cy = (y0 + y1) / 2;
-        const color = dust_grey.map((c, i) => Math.round(0.75 * c + 0.25 * tile_colors[tile][i]));
+        const tint = settings.dust_tint;
+        const color = dust_grey.map((c, i) => Math.round((1 - tint) * c + tint * tile_colors[tile][i]));
         // the ring's pixels that are on the display (a tile at the edge of
         // the display has part of its ring off it)
         const ring = [];
