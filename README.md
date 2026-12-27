@@ -2,6 +2,8 @@
 
 [See it running here.](https://tjd1234.github.io/8puzzle/)
 
+<img src="images/solve.gif" width="408" alt="The 8-puzzle being solved, one sliding tile at a time">
+
 A constantly moving 8-puzzle, drawn on a 32 x 32 grid of pixels that look like
 the LEDs of a PIXOO-MAX display. It runs forever in three modes:
 
@@ -12,6 +14,12 @@ the LEDs of a PIXOO-MAX display. It runs forever in three modes:
 - **admiring**: the solved puzzle stays still for a few seconds while the
   backs of the tiles fade away, leaving just the digits on black; they fade
   back in just before scrambling starts again
+
+<p>
+  <img src="images/scrambled.png" width="250" alt="The scrambled puzzle">
+  <img src="images/solving.png" width="250" alt="A tile sliding while the puzzle is being solved">
+  <img src="images/solved.png" width="250" alt="The solved puzzle, with just the digits lit">
+</p>
 
 To run it, open `index.html` in a browser. It's plain JavaScript with no build
 step, so it can be put on any web server (e.g. GitHub Pages) as is.
@@ -37,8 +45,12 @@ Speeds, pauses, and how far to scramble are in `settings` at the top of
 
 ## Running it on a real PIXOO-MAX
 
-Only part 3 knows about the web page. To drive a real display, keep parts 1
-and 2, and replace the canvas display with code that sends each framebuffer to
-the device whenever `animation.update(now)` returns true. Check how your model
-is controlled first; I believe the PIXOO-MAX uses Bluetooth rather than the
-Wi-Fi HTTP interface of some other Divoom displays.
+`eightpuzzle_pixoo.py` is a Python version that shows the same animation on a
+real PIXOO-MAX over Bluetooth. It needs a Mac and
+[uv](https://docs.astral.sh/uv/). Pair the display in System Settings >
+Bluetooth, close the Divoom phone app, and then:
+
+    uv run eightpuzzle_pixoo.py
+
+Press Ctrl-C to stop it. Add `--help` to see the options, such as
+`--brightness 50`. It has the same `settings` at the top as `eightpuzzle.js`.
